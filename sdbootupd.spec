@@ -1,3 +1,5 @@
+%global debug_package %{nil}
+
 Name:           sdbootupd
 Version:        0.0.0
 Release:        1%{?dist}
