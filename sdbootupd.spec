@@ -54,7 +54,7 @@ install -D -m 0644 ostree-finalize-staged.service \
     %{buildroot}%{_unitdir}/ostree-finalize-staged.service.d/sdbootupd.conf
 
 %postun
-%systemd_postun
+%systemd_daemon_reload
 
 %files
 %license LICENSE
