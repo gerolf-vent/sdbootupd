@@ -25,4 +25,4 @@ rpm: $(TARBALL)
 
 clean:
 	rm -f $(TARBALL) *.src.rpm
-	rm -rf noarch/
+	rm -rf x86_64/

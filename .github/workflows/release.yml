@@ -23,7 +23,8 @@ jobs:
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
       - name: Set version in spec
-        run: sed -i "s/^Version:.*/Version:        ${VERSION}/" sdbootupd.spec
+        run: |
+          sed -i "s/^Version:.*/Version:        ${VERSION}/" sdbootupd.spec
 
       - name: Build RPM
         run: make VERSION="${VERSION}" rpm
@@ -31,4 +32,4 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: noarch/sdbootupd-*.noarch.rpm
+          files: x86_64/sdbootupd-*.x86_64.rpm

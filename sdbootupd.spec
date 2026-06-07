@@ -7,7 +7,7 @@ License:        Apache-2.0
 URL:            https://github.com/gerolf-vent/sdbootupd
 Source0:        %{name}-%{version}.tar.gz
 
-BuildArch:      noarch
+ExclusiveArch:  x86_64
 
 %define _bindir /usr/bin
 %define _unitdir /usr/lib/systemd/system
