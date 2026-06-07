@@ -32,6 +32,7 @@ PCR_PUB_PATH = VAR_PATH / "pcr.pub"
 UKIFY_BIN = Path("/usr/bin/ukify")
 BOOTCTL_BIN = Path("/usr/bin/bootctl")
 SYSTEMD_SBSIGN_BIN = Path("/usr/bin/systemd-sbsign")
+OSTREE_BIN = Path("/usr/bin/ostree")
 
 SYSTEMD_BOOT_EFI_PATH = Path("/usr/lib/systemd/boot/efi")
 SYSTEMD_BOOT_EFI_FILENAME = "systemd-bootx64.efi"
@@ -349,6 +350,24 @@ def cmd_update(args):
         os.mkdir(VAR_PATH, 0o700)
     except FileExistsError:
         pass
+
+    result = subprocess.run(
+        [OSTREE_BIN, "config", "get", "sysroot.bootloader"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        print("Error: system does not appear to be using ostree", file=sys.stderr)
+        os._exit(1)
+
+    if result.stdout.decode().strip() != "none":
+        if subprocess.run(
+            [OSTREE_BIN, "config", "set", "sysroot.bootloader", "none"],
+            stdout=subprocess.DEVNULL,
+            stderr=sys.stderr,
+        ).returncode != 0:
+            print("Error: failed to set ostree sysroot.bootloader=none", file=sys.stderr)
+            os._exit(1)
 
     ensure_keys()
     ensure_systemd_boot()
