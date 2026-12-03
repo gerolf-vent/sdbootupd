@@ -356,7 +356,7 @@ def build_stage():
     stage_name = "stage.0"
     if STAGE_LINK.exists():
         stage_target = Path(os.readlink(STAGE_LINK))
-        if stage_target.stem == stage_name:
+        if stage_target.name == stage_name:
             stage_name = "stage.1"
     stage_path = VAR_PATH / stage_name
     if stage_path.exists():
