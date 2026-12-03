@@ -72,6 +72,12 @@ install -D -m 0644 sdbootupd.preset \
 %{_prefix}/lib/systemd/system-preset/90-sdbootupd.preset
 
 %changelog
+* Thu Dec 03 2026 Gerolf Vent <dev@gerolfvent.de> - 0.3.2-1
+- Disable the initrd emergency shell with rd.shell=0 on the UKI command line,
+  so a failed boot can't expose the unlocked root filesystem; the new [UKI]
+  EmergencyShell option allows it again
+- Clarify the warning about the installer's too small ESP
+
 * Thu Dec 03 2026 Gerolf Vent <dev@gerolfvent.de> - 0.3.1-1
 - Free space on the ESP for new UKIs: remove the UKI being replaced, then
   stale ones, then the oldest, but never newer UKIs than the one copied
