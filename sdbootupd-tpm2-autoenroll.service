@@ -1,0 +1,10 @@
+[Unit]
+Description=Auto-Enroll TPM2 Unlock
+ConditionPathExists=/var/lib/sdbootupd/keys/luks.key
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sdbootupd enroll-tpm2 --key-only
+
+[Install]
+WantedBy=multi-user.target

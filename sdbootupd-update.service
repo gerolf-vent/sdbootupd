@@ -1,0 +1,27 @@
+[Unit]
+Description=Synchronize UKIs On ESP
+DefaultDependencies=no
+
+RequiresMountsFor=/boot /etc /var
+After=local-fs.target
+Before=basic.target final.target
+Conflicts=final.target
+
+# Wait until OSTree has build the new BLS.
+# Because systemd evaulates dependency in reverse order on shutdown
+# or reboot, we need before here, not after.
+Before=ostree-finalize-staged.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStop=/usr/bin/sdbootupd update
+# A very long timeout so the user doesn't end up with an unbootable
+# system
+TimeoutStopSec=5m
+# Protect home directories
+InaccessiblePaths=/home /root
+ReadOnlyPaths=/etc
+
+[Install]
+WantedBy=basic.target

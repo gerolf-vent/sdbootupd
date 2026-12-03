@@ -1,0 +1,2 @@
+enable sdbootupd-update.service
+enable sdbootupd-cleanup.service

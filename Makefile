@@ -2,7 +2,7 @@ NAME    = sdbootupd
 VERSION = 0.0.0
 
 TARBALL = $(NAME)-$(VERSION).tar.gz
-SOURCES = sdbootctl.py ostree-finalize-staged.service LICENSE
+SOURCES = sdbootupctl.py sdbootupd-update.service sdbootupd-cleanup.service sdbootupd-tpm2-autoenroll.service sdbootupd.preset LICENSE
 
 .PHONY: tarball srpm rpm clean
 
