@@ -21,6 +21,10 @@ Requires:       systemd-boot-unsigned
 Requires:       systemd-ukify
 Requires:       ostree
 Requires:       cryptsetup
+Requires:       util-linux
+Requires:       e2fsprogs
+Requires:       tar
+Requires:       policycoreutils
 
 Obsoletes:      bootupd < 9999
 

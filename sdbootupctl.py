@@ -67,6 +67,27 @@ SYSTEMD_SBSIGN_BIN = Path("/usr/lib/systemd/systemd-sbsign")
 SYSTEMD_CRYPTENROLL_BIN = Path("/usr/bin/systemd-cryptenroll")
 OSTREE_BIN = Path("/usr/bin/ostree")
 CRYPTSETUP_BIN = Path("/usr/bin/cryptsetup")
+BLKID_BIN = Path("/usr/bin/blkid")
+LSBLK_BIN = Path("/usr/bin/lsblk")
+FINDMNT_BIN = Path("/usr/bin/findmnt")
+MOUNT_BIN = Path("/usr/bin/mount")
+SYSTEMD_ESCAPE_BIN = Path("/usr/bin/systemd-escape")
+WIPEFS_BIN = Path("/usr/bin/wipefs")
+MKFS_BIN = Path("/usr/bin/mkfs.ext4")
+TAR_BIN = Path("/usr/bin/tar")
+RESTORECON_BIN = Path("/usr/bin/restorecon")
+
+FSTAB_PATH = Path("/etc/fstab")
+CRYPTTAB_PATH = Path("/etc/crypttab")
+
+# /boot is unlocked by a static crypttab entry with a keyfile on the encrypted
+# root filesystem
+BOOT_CRYPT_NAME = "boot"
+BOOT_KEY_PATH = Path("/etc/cryptsetup-keys.d/boot.key")
+BOOT_MAPPER_PATH = Path("/dev/mapper") / BOOT_CRYPT_NAME
+BOOT_FSTYPE = "ext4"
+BOOT_BACKUP_PATH = Path("/var/tmp/sdbootupd-boot.tar")
+TAR_OPTS = ["--numeric-owner", "--preserve-permissions", "--acls", "--selinux", "--xattrs", "--xattrs-include=*"]
 
 SYSTEMD_BOOT_EFI_PATH = Path("/usr/lib/systemd/boot/efi")
 SYSTEMD_BOOT_EFI_FILENAME = "systemd-bootx64.efi"
@@ -439,15 +460,15 @@ def remove_stale_ukis():
             print(f"Removed stale UKI '{uki_hash_path.name}'.")
 
 
-def ensure_luks_key():
-    if not KEYS_PATH.exists():
-        os.mkdir(KEYS_PATH, 0o700)
+def ensure_luks_key(key_path: Path = LUKS_KEY_PATH):
+    if not key_path.parent.exists():
+        os.mkdir(key_path.parent, 0o700)
 
-    if not LUKS_KEY_PATH.is_file():
-        LUKS_KEY_PATH.touch(mode=0o600)
-        with open(LUKS_KEY_PATH, 'wb') as f:
+    if not key_path.is_file():
+        key_path.touch(mode=0o600)
+        with open(key_path, 'wb') as f:
             f.write(os.urandom(4096))
-        print("Generated LUKS key.")
+        print(f"Generated LUKS key '{key_path}'.")
 
 
 def check_passphrase(disk: Path, passphrase: str) -> bool:
@@ -482,9 +503,9 @@ def prompt_passphrase(disk: Path, passphrases: dict[str, bool]) -> str | None:
     return None
 
 
-def check_luks_key_enrolled(disk: Path) -> bool:
+def check_luks_key_enrolled(disk: Path, key_path: Path = LUKS_KEY_PATH) -> bool:
     result = subprocess.run(
-        [CRYPTSETUP_BIN, "luksOpen", "--test-passphrase", "--key-file", LUKS_KEY_PATH, disk],
+        [CRYPTSETUP_BIN, "luksOpen", "--test-passphrase", "--key-file", key_path, disk],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )
@@ -549,7 +570,7 @@ def enroll_tpm2(disks: list[Path], only_key=False):
         os._exit(1)
 
 
-def ensure_luks_key_enrolled(disks: list[Path]):
+def ensure_luks_key_enrolled(disks: list[Path], key_path: Path = LUKS_KEY_PATH):
     passphrases = {}
     success = True
 
@@ -560,7 +581,7 @@ def ensure_luks_key_enrolled(disks: list[Path]):
             success = False
             continue
 
-        if check_luks_key_enrolled(disk):
+        if check_luks_key_enrolled(disk, key_path):
             print(f"Skipping '{disk}' (already enrolled)")
             continue
 
@@ -572,7 +593,7 @@ def ensure_luks_key_enrolled(disks: list[Path]):
 
         print(f"Adding keyfile to '{disk}'...")
         result = subprocess.run(
-            [CRYPTSETUP_BIN, "luksAddKey", disk, LUKS_KEY_PATH],
+            [CRYPTSETUP_BIN, "luksAddKey", disk, key_path],
             input=passphrase.encode(),
             stdout=sys.stdout,
             stderr=sys.stderr,
@@ -613,6 +634,430 @@ def set_systemd_tpm2_autoenroll_service_enabled(enabled: bool):
         stdout=sys.stdout,
         stderr=sys.stderr,
     )
+
+
+def get_mount_source(path: Path) -> str | None:
+    result = subprocess.run(
+        [FINDMNT_BIN, "-nvo", "SOURCE", path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode().strip() or None
+
+
+def get_crypt_backing_device(name: str) -> str | None:
+    result = subprocess.run(
+        [CRYPTSETUP_BIN, "status", name],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    for line in result.stdout.decode().splitlines():
+        key, _, value = line.strip().partition(":")
+        if key == "device":
+            return value.strip()
+    return None
+
+
+def get_block_device_types(device: str) -> list[str]:
+    result = subprocess.run(
+        [LSBLK_BIN, "-dno", "TYPE", device],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    return result.stdout.decode().split()
+
+
+def get_root_source() -> str | None:
+    return get_mount_source(Path("/sysroot")) or get_mount_source(Path("/"))
+
+
+def get_root_luks_devices() -> list[Path]:
+    """Finds the LUKS volumes the root filesystem is stored on, by following
+    its device stack (e.g. LVM) down to the dm-crypt mappings."""
+    root_source = get_root_source()
+    if not root_source:
+        return []
+
+    # With --inverse, the children of a device are the devices it is built on
+    result = subprocess.run(
+        [LSBLK_BIN, "--json", "--inverse", "--paths", "-o", "NAME,TYPE", root_source],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        return []
+
+    devices = []
+    nodes = json.loads(result.stdout)["blockdevices"]
+    while nodes:
+        node = nodes.pop(0)
+        children = node.get("children", [])
+        if node["type"] == "crypt":
+            for child in children:
+                if Path(child["name"]) not in devices:
+                    devices.append(Path(child["name"]))
+        nodes.extend(children)
+    return devices
+
+
+def check_encrypt_boot_requirements():
+    if not Path("/run/ostree-booted").exists():
+        print("Error: system does not appear to be using ostree", file=sys.stderr)
+        os._exit(1)
+
+    fips_path = Path("/proc/sys/crypto/fips_enabled")
+    if fips_path.exists() and fips_path.read_text().strip() == "1":
+        print("Error: FIPS mode is enabled; its initrd reads /boot, which won't work once it's encrypted", file=sys.stderr)
+        os._exit(1)
+
+    if Path("/run/ostree/staged-deployment").exists():
+        print("Error: there is a staged deployment; reboot first or drop it with 'rpm-ostree cleanup --pending'", file=sys.stderr)
+        os._exit(1)
+
+    if not get_root_luks_devices():
+        print(f"Error: the root filesystem ({get_root_source()}) is not encrypted; the keyfile would be stored in plain text", file=sys.stderr)
+        os._exit(1)
+
+
+def find_boot_device() -> str | None:
+    source = get_mount_source(CONF_BOOT_PATH)
+    if source:
+        if get_block_device_types(source) == ["crypt"]:
+            return get_crypt_backing_device(source)
+        return source
+
+    # /boot is not mounted when an earlier run was interrupted
+    if CRYPTTAB_PATH.is_file():
+        for line in CRYPTTAB_PATH.read_text().splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[0] == BOOT_CRYPT_NAME and fields[1].startswith("UUID="):
+                result = subprocess.run(
+                    [BLKID_BIN, "-U", fields[1].removeprefix("UUID=")],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+                return result.stdout.decode().strip() or None
+
+    return None
+
+
+def check_boot_device(boot_device: str):
+    if get_block_device_types(boot_device) != ["part"]:
+        print(f"Error: '{boot_device}' is not a partition", file=sys.stderr)
+        os._exit(1)
+
+    esp_source = get_mount_source(CONF_BOOT_ESP_PATH)
+    if esp_source and os.path.realpath(esp_source) == os.path.realpath(boot_device):
+        print(f"Error: '{boot_device}' is the EFI system partition", file=sys.stderr)
+        os._exit(1)
+
+    result = subprocess.run(
+        [LSBLK_BIN, "-nslpo", "NAME", get_root_source()],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if os.path.realpath(boot_device) in result.stdout.decode().split():
+        print(f"Error: '{boot_device}' holds the root filesystem", file=sys.stderr)
+        os._exit(1)
+
+
+def set_rpm_ostreed_masked(masked: bool):
+    # rpm-ostreed must not touch /boot while it is backed up and restored
+    result = subprocess.run(
+        [SYSTEMCTL_BIN, "is-enabled", "rpm-ostreed.service"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if (result.stdout.decode().strip() == "masked-runtime") == masked:
+        return
+
+    result = subprocess.run(
+        [SYSTEMCTL_BIN, "mask", "--runtime", "--now", "rpm-ostreed.service"] if masked else
+        [SYSTEMCTL_BIN, "unmask", "--runtime", "rpm-ostreed.service"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode != 0:
+        sys.stderr.buffer.write(result.stderr)
+        print(f"Error: failed to {'mask' if masked else 'unmask'} rpm-ostreed", file=sys.stderr)
+        os._exit(1)
+    print("Stopped rpm-ostreed until /boot is restored. If this command fails, it stays stopped until it succeeds or you reboot."
+          if masked else "Allowed rpm-ostreed again.")
+
+
+def mount(path: Path, device: str | None = None):
+    if os.path.ismount(path):
+        return
+    result = subprocess.run(
+        [MOUNT_BIN, *([device] if device else []), path],
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to mount '{path}'", file=sys.stderr)
+        os._exit(1)
+
+
+def unmount(path: Path):
+    """Unmounts by stopping the mount unit, so systemd also stops the units
+    that need the mount (e.g. sdbootupd-update.service) first."""
+    if not os.path.ismount(path):
+        return
+    result = subprocess.run(
+        [SYSTEMD_ESCAPE_BIN, "--path", "--suffix=mount", path],
+        stdout=subprocess.PIPE,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to get the mount unit of '{path}'", file=sys.stderr)
+        os._exit(1)
+    result = subprocess.run(
+        [SYSTEMCTL_BIN, "stop", result.stdout.decode().strip()],
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to unmount '{path}'", file=sys.stderr)
+        os._exit(1)
+
+
+def fsync_path(path: Path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def ensure_boot_luks_formatted(boot_device: str, assume_yes: bool):
+    is_luks = subprocess.run(
+        [CRYPTSETUP_BIN, "isLuks", boot_device],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+    if is_luks:
+        print(f"Skipped formatting '{boot_device}' (already a LUKS volume).")
+        return
+
+    if not assume_yes:
+        print(f"""This command will ERASE and encrypt the partition '{boot_device}'.
+Its contents are backed up to '{BOOT_BACKUP_PATH}' first and restored
+afterwards.""")
+        response = input("\nType 'yes' in all caps to continue: ")
+        if response != "YES":
+            print("Aborting.")
+            os._exit(0)
+
+    set_rpm_ostreed_masked(True)
+
+    # Mount the plain partition, in case an earlier run unmounted it already
+    mount(CONF_BOOT_PATH, boot_device)
+    unmount(CONF_BOOT_ESP_PATH)
+
+    # The plain partition is still intact, so a backup from an earlier run can
+    # safely be replaced. Write it atomically: if the backup exists, it's
+    # complete.
+    print(f"Backing up '{CONF_BOOT_PATH}' to '{BOOT_BACKUP_PATH}'...")
+    backup_partial_path = BOOT_BACKUP_PATH.with_name(f"{BOOT_BACKUP_PATH.name}.partial")
+    result = subprocess.run(
+        [TAR_BIN, "--create", "--file", backup_partial_path, *TAR_OPTS, "-C", CONF_BOOT_PATH, "."],
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to back up '{CONF_BOOT_PATH}'", file=sys.stderr)
+        os._exit(1)
+    fsync_path(backup_partial_path)
+    os.rename(backup_partial_path, BOOT_BACKUP_PATH)
+    fsync_path(BOOT_BACKUP_PATH.parent)
+
+    unmount(CONF_BOOT_PATH)
+
+    print(f"Encrypting '{boot_device}'...")
+    result = subprocess.run(
+        [CRYPTSETUP_BIN, "luksFormat", "--batch-mode", "--type", "luks2", "--key-file", BOOT_KEY_PATH, boot_device],
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to encrypt '{boot_device}'", file=sys.stderr)
+        os._exit(1)
+
+
+def ensure_boot_recovery_passphrase(boot_device: str):
+    result = subprocess.run(
+        [CRYPTSETUP_BIN, "luksDump", "--dump-json-metadata", boot_device],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode != 0:
+        sys.stderr.buffer.write(result.stderr)
+        print(f"Error: failed to read LUKS header of '{boot_device}'", file=sys.stderr)
+        os._exit(1)
+
+    if len(json.loads(result.stdout)["keyslots"]) > 1:
+        print(f"Skipped recovery passphrase for '{boot_device}' (already added).")
+        return
+
+    print(f"Adding a recovery passphrase to '{boot_device}'...")
+    print("Use it to unlock /boot when the keyfile is not available. Store it safely.")
+    result = subprocess.run(
+        [CRYPTSETUP_BIN, "luksAddKey", "--key-file", BOOT_KEY_PATH, boot_device],
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to add recovery passphrase to '{boot_device}'", file=sys.stderr)
+        os._exit(1)
+
+
+def ensure_boot_open(boot_device: str):
+    if BOOT_MAPPER_PATH.exists():
+        backing_device = get_crypt_backing_device(BOOT_CRYPT_NAME)
+        if not backing_device or os.path.realpath(backing_device) != os.path.realpath(boot_device):
+            print(f"Error: '{BOOT_MAPPER_PATH}' is open, but for '{backing_device}' instead of '{boot_device}'", file=sys.stderr)
+            os._exit(1)
+        return
+
+    result = subprocess.run(
+        [CRYPTSETUP_BIN, "open", "--key-file", BOOT_KEY_PATH, boot_device, BOOT_CRYPT_NAME],
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to open '{boot_device}'", file=sys.stderr)
+        os._exit(1)
+    print(f"Opened '{boot_device}' as '{BOOT_MAPPER_PATH}'.")
+
+
+def ensure_table_entry(path: Path, key_index: int, key: str, entry: str, mode: int) -> bool:
+    """Puts entry in place of the first line of a crypttab/fstab-like file whose
+    field key_index equals key (removing further ones), or appends it."""
+    lines = path.read_text().splitlines() if path.exists() else []
+    new_lines = []
+    found = False
+    for line in lines:
+        fields = line.split()
+        if len(fields) > key_index and not fields[0].startswith("#") and fields[key_index] == key:
+            if not found:
+                new_lines.append(entry)
+            found = True
+        else:
+            new_lines.append(line)
+    if not found:
+        new_lines.append(entry)
+
+    if new_lines == lines:
+        print(f"Skipped '{path}' (already up to date).")
+        return False
+
+    # Replace atomically, keeping the file mode
+    tmp_path = path.with_name(f"{path.name}.new")
+    tmp_path.write_text("\n".join(new_lines) + "\n")
+    os.chmod(tmp_path, path.stat().st_mode & 0o7777 if path.exists() else mode)
+    fsync_path(tmp_path)
+    os.rename(tmp_path, path)
+    print(f"Updated '{path}'.")
+    return True
+
+
+def ensure_boot_crypttab(boot_device: str) -> bool:
+    result = subprocess.run(
+        [CRYPTSETUP_BIN, "luksUUID", boot_device],
+        stdout=subprocess.PIPE,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to read LUKS UUID of '{boot_device}'", file=sys.stderr)
+        os._exit(1)
+    uuid = result.stdout.decode().strip()
+
+    return ensure_table_entry(
+        CRYPTTAB_PATH, 0, BOOT_CRYPT_NAME,
+        f"{BOOT_CRYPT_NAME} UUID={uuid} {BOOT_KEY_PATH} luks",
+        0o600,
+    )
+
+
+def ensure_boot_fstab() -> bool:
+    result = subprocess.run(
+        [BLKID_BIN, "-o", "value", "-s", "UUID", BOOT_MAPPER_PATH],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    fs_uuid = result.stdout.decode().strip()
+    if result.returncode != 0 or not fs_uuid:
+        print(f"Error: failed to read the file system UUID of '{BOOT_MAPPER_PATH}'", file=sys.stderr)
+        os._exit(1)
+
+    # Keep the mount options, dump and pass fields of an existing entry
+    fields = ["defaults", "1", "2"]
+    for line in FSTAB_PATH.read_text().splitlines():
+        entry = line.split()
+        if len(entry) > 1 and not entry[0].startswith("#") and entry[1] == str(CONF_BOOT_PATH):
+            fields = entry[3:6] + fields[len(entry[3:6]):]
+            break
+
+    # /boot must be mounted read-write
+    options = [o for o in fields[0].split(",") if o not in ("ro", "rw")] + ["rw"]
+
+    return ensure_table_entry(
+        FSTAB_PATH, 1, str(CONF_BOOT_PATH),
+        f"UUID={fs_uuid} {CONF_BOOT_PATH} {BOOT_FSTYPE} {','.join(options)} {fields[1]} {fields[2]}",
+        0o644,
+    )
+
+
+def restore_boot_backup():
+    if not BOOT_BACKUP_PATH.exists():
+        has_filesystem = subprocess.run(
+            [BLKID_BIN, "-o", "value", "-s", "TYPE", BOOT_MAPPER_PATH],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode == 0
+        if not has_filesystem:
+            print(f"Error: '{BOOT_MAPPER_PATH}' has no file system and there is no backup at '{BOOT_BACKUP_PATH}'", file=sys.stderr)
+            os._exit(1)
+        print("Skipped restoring /boot (no backup).")
+        return
+
+    # The backup is authoritative: whatever is on the encrypted volume comes
+    # from an unfinished earlier run, so start over with a fresh file system.
+    set_rpm_ostreed_masked(True)
+    unmount(CONF_BOOT_ESP_PATH)
+    unmount(CONF_BOOT_PATH)
+
+    print(f"Creating {BOOT_FSTYPE} file system on '{BOOT_MAPPER_PATH}'...")
+    for args in (
+        [WIPEFS_BIN, "--all", "--quiet", BOOT_MAPPER_PATH],
+        [MKFS_BIN, "-q", "-L", BOOT_CRYPT_NAME, BOOT_MAPPER_PATH],
+    ):
+        result = subprocess.run(args, stdout=sys.stdout, stderr=sys.stderr)
+        if result.returncode != 0:
+            print(f"Error: failed to create file system on '{BOOT_MAPPER_PATH}'", file=sys.stderr)
+            os._exit(1)
+
+    mount(CONF_BOOT_PATH, str(BOOT_MAPPER_PATH))
+
+    if os.statvfs(CONF_BOOT_PATH).f_flag & os.ST_RDONLY:
+        print(f"Error: '{CONF_BOOT_PATH}' is mounted read-only, cannot restore the backup", file=sys.stderr)
+        os._exit(1)
+
+    print(f"Restoring '{CONF_BOOT_PATH}' from '{BOOT_BACKUP_PATH}'...")
+    for args in (
+        [TAR_BIN, "--extract", "--file", BOOT_BACKUP_PATH, *TAR_OPTS, "-C", CONF_BOOT_PATH],
+        [RESTORECON_BIN, "-R", CONF_BOOT_PATH],
+    ):
+        result = subprocess.run(args, stdout=sys.stdout, stderr=sys.stderr)
+        if result.returncode != 0:
+            print(f"Error: failed to restore '{CONF_BOOT_PATH}'", file=sys.stderr)
+            os._exit(1)
+    os.sync()
+
+    BOOT_BACKUP_PATH.unlink()
 
 
 def cmd_status(args):
@@ -760,6 +1205,53 @@ def cmd_disable_tpm2_autoenroll(args):
                 LUKS_KEY_PATH.unlink()
 
 
+def cmd_encrypt_boot(args):
+    if os.geteuid() != 0:
+        print("Error: root privileges required", file=sys.stderr)
+        os._exit(1)
+
+    check_encrypt_boot_requirements()
+
+    boot_device = args.device or find_boot_device()
+    if not boot_device:
+        print("Error: cannot find the /boot partition, pass it with --device", file=sys.stderr)
+        os._exit(1)
+    check_boot_device(boot_device)
+    print(f"Using '{boot_device}' as /boot partition.")
+
+    ensure_luks_key(BOOT_KEY_PATH)
+    ensure_boot_luks_formatted(boot_device, args.yes)
+    ensure_luks_key_enrolled([Path(boot_device)], BOOT_KEY_PATH)
+    ensure_boot_recovery_passphrase(boot_device)
+    ensure_boot_open(boot_device)
+    crypttab_changed = ensure_boot_crypttab(boot_device)
+    restore_boot_backup()
+    # After the restore, which creates the file system and so its UUID
+    fstab_changed = ensure_boot_fstab()
+    if crypttab_changed or fstab_changed:
+        subprocess.run([SYSTEMCTL_BIN, "daemon-reload"], stdout=sys.stdout, stderr=sys.stderr)
+
+    boot_source = get_mount_source(CONF_BOOT_PATH)
+    if boot_source and os.path.realpath(boot_source) != os.path.realpath(BOOT_MAPPER_PATH):
+        print(f"Error: '{CONF_BOOT_PATH}' is mounted from '{boot_source}' instead of '{BOOT_MAPPER_PATH}'", file=sys.stderr)
+        os._exit(1)
+    mount(CONF_BOOT_PATH)
+    mount(CONF_BOOT_ESP_PATH)
+    set_rpm_ostreed_masked(False)
+
+    # Unmounting /boot stopped sdbootupd-update.service, which needs it; start
+    # it again so the UKIs are still updated at shutdown
+    result = subprocess.run(
+        [SYSTEMCTL_BIN, "is-enabled", "sdbootupd-update.service"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if result.stdout.decode().strip() == "enabled":
+        subprocess.run([SYSTEMCTL_BIN, "start", "sdbootupd-update.service"], stdout=sys.stdout, stderr=sys.stderr)
+
+    print(f"Encrypted /boot, it is unlocked with keyfile '{BOOT_KEY_PATH}'.")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="bootupd replacement for Fedora Atomic Desktops using systemd-boot with UKI and Secure Boot",
@@ -787,6 +1279,11 @@ def main():
 
     p_disable_tpm2_autoenroll = subparsers.add_parser("disable-tpm2-autoenroll", help="Disable the TPM2 auto-enrollment service")
     p_disable_tpm2_autoenroll.set_defaults(func=cmd_disable_tpm2_autoenroll)
+
+    p_encrypt_boot = subparsers.add_parser("encrypt-boot", help="Encrypt the /boot partition with LUKS2 and unlock it with a keyfile")
+    p_encrypt_boot.add_argument("--device", help="The /boot partition (default: detected from the mounts, /etc/crypttab or /etc/fstab)")
+    p_encrypt_boot.add_argument("--yes", action="store_true", help="Don't ask before encrypting the partition")
+    p_encrypt_boot.set_defaults(func=cmd_encrypt_boot)
 
     args = parser.parse_args()
     args.func(args)
