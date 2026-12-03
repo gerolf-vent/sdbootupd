@@ -16,9 +16,9 @@ sdbootupd replaces [bootupd](https://github.com/coreos/bootupd) on
 > **DO NOT USE IN PRODUCTION. This project is experimental and for
 > experienced Linux users only.** I use it for my own Fedora Silverblue
 > setup until Fedora [bootc](https://bootc.dev/) with sealed UKIs and
-> composefs is available. Maintenance will likely be dropped then. It's
+> composefs is available. Maintenance will likely be dropped then. It
 > works quite well in every day operation, but is not optimized for memory
-> efficiency and speed.
+> efficiency or speed.
 
 > [!TIP]
 > **Set it up right after a fresh Fedora Atomic installation**, before you
