@@ -72,6 +72,11 @@ install -D -m 0644 sdbootupd.preset \
 %{_prefix}/lib/systemd/system-preset/90-sdbootupd.preset
 
 %changelog
+* Fri Dec 04 2026 Gerolf Vent <dev@gerolfvent.de> - 0.3.3-1
+- Sign additional PCR 11 policies that can only be satisfied from the initrd
+  (SignInitrdPCRs=) if ukify supports it (systemd 262 and later)
+- Fix the architecture missing from the uname embedded in UKIs
+
 * Thu Dec 03 2026 Gerolf Vent <dev@gerolfvent.de> - 0.3.2-1
 - Disable the initrd emergency shell with rd.shell=0 on the UKI command line,
   so a failed boot can't expose the unlocked root filesystem; the new [UKI]
