@@ -57,7 +57,3 @@ you cannot sign new boot images for firmware that only trusts that key.
 | `sdbootupd-update.service` | yes | Runs `sdbootupctl update` on shutdown |
 | `sdbootupd-cleanup.service` | yes | Runs `sdbootupctl cleanup` after boot |
 | `sdbootupd-tpm2-autoenroll.service` | no | Re-enrolls the TPM2 after every boot (see [Automatic re-enrollment](installation.md#automatic-re-enrollment)) |
-
-## Implementation
-
-The `sdbootupctl` command is just a Python script that relies on the well-known commands `ukify`, `systemd-sbsign`, `systemd-cryptenroll`, `bootctl`, `ostree` and `cryptsetup` under the hood. The BLS on `/boot` is translated to `ukify` configuration files in `/var/lib/sdbootupd/ukis`, which are then build and later synchronized to the ESP.
