@@ -762,7 +762,7 @@ def cmd_disable_tpm2_autoenroll(args):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Drop-in bootupd replacement for Fedora Atomic Desktops using systemd-boot with UKI and Secure Boot",
+        description="bootupd replacement for Fedora Atomic Desktops using systemd-boot with UKI and Secure Boot",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 

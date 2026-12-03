@@ -4,7 +4,7 @@ Name:           sdbootupd
 # Set by the Makefile: make VERSION=x.y.z rpm
 Version:        %{?pkg_version}%{!?pkg_version:0.0.0}
 Release:        1%{?dist}
-Summary:        Drop-in bootupd replacement using systemd-boot with UKI and Secure Boot
+Summary:        bootupd replacement using systemd-boot with UKI and Secure Boot
 
 License:        Apache-2.0
 URL:            https://github.com/gerolf-vent/sdbootupd
@@ -25,7 +25,7 @@ Requires:       cryptsetup
 Obsoletes:      bootupd < 9999
 
 %description
-sdbootupd is a drop-in replacement for bootupd for Fedora Atomic Desktops.
+sdbootupd is a replacement for bootupd for Fedora Atomic Desktops.
 It manages systemd-boot installation and Unified Kernel Images (UKIs) with
 Secure Boot signing support, using ukify and systemd-sbsign.
 
