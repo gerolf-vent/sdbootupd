@@ -112,13 +112,35 @@ class BLSEntry:
     linux: Path = Path()
     initrd: list[Path] = field(default_factory=list)
     options: dict[str, list[str]] = field(default_factory=dict)
+    init_args: list[str] = field(default_factory=list)  # Arguments after "--", passed to init
     name: str = ""  # Name of file (without '.conf' suffix)
     hash: str = ""  # SHA-256 hash of (full) file contents
 
     def cmdline(self) -> str:
-        if not self.options:
-            return ""
-        return " ".join((f"{k}={v}" if v else k) for k, vs in self.options.items() for v in vs)
+        args = [(f"{k}={v}" if v else k) for k, vs in self.options.items() for v in vs]
+        if self.init_args:
+            args += ["--", *self.init_args]
+        return " ".join(args)
+
+
+def split_cmdline(cmdline: str) -> list[str]:
+    """Splits a kernel command line at whitespace outside of double quotes,
+    keeping the quotes (as the kernel does)."""
+    args = []
+    current = ""
+    in_quotes = False
+    for c in cmdline:
+        if c == '"':
+            in_quotes = not in_quotes
+        if c.isspace() and not in_quotes:
+            if current:
+                args.append(current)
+            current = ""
+        else:
+            current += c
+    if current:
+        args.append(current)
+    return args
 
 def generate_ukify_config(entry: BLSEntry) -> str:
     result = "[UKI]\n"
@@ -170,8 +192,9 @@ def parse_bls_entry(path: Path) -> BLSEntry:
     for line in lines:
         if not line.strip() or line.strip().startswith("#"):
             continue
-        key, value = line.split(maxsplit=1)
-        value = value.strip()
+        parts = line.split(maxsplit=1)
+        key = parts[0]
+        value = parts[1].strip() if len(parts) > 1 else ""
         if key == "title":
             entry.title = value
         elif key == "version":
@@ -182,7 +205,12 @@ def parse_bls_entry(path: Path) -> BLSEntry:
             entry.initrd.append(Path(value))
         elif key == "options":
             entry.options = {}
-            for opt in value.split():
+            entry.init_args = []
+            args = split_cmdline(value)
+            if "--" in args:
+                entry.init_args = args[args.index("--") + 1:]
+                args = args[:args.index("--")]
+            for opt in args:
                 if "=" in opt:
                     opt_key, opt_value = opt.split("=", 1)
                     entry.options.setdefault(opt_key, []).append(opt_value)
