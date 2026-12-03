@@ -15,7 +15,7 @@ Before=ostree-finalize-staged.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStop=/usr/bin/sdbootupd update
+ExecStop=/usr/libexec/sdbootupd update
 # A very long timeout so the user doesn't end up with an unbootable
 # system
 TimeoutStopSec=5m

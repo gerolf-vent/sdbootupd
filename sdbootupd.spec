@@ -41,8 +41,9 @@ sed -i 's/@VERSION@/%{version}/' sdbootupctl.py
 %build
 
 %install
-install -D -m 0755 sdbootupctl.py %{buildroot}%{_bindir}/sdbootupctl
-ln -s sdbootupctl %{buildroot}%{_bindir}/sdbootupd
+install -D -m 0755 sdbootupctl.py %{buildroot}%{_libexecdir}/sdbootupd
+install -d %{buildroot}%{_bindir}
+ln -s ../libexec/sdbootupd %{buildroot}%{_bindir}/sdbootupctl
 install -D -m 0644 sdbootupd-update.service \
     %{buildroot}%{_unitdir}/sdbootupd-update.service
 install -D -m 0644 sdbootupd-cleanup.service \
@@ -63,7 +64,7 @@ install -D -m 0644 sdbootupd.preset \
 
 %files
 %license LICENSE
-%{_bindir}/sdbootupd
+%{_libexecdir}/sdbootupd
 %{_bindir}/sdbootupctl
 %{_unitdir}/sdbootupd-update.service
 %{_unitdir}/sdbootupd-cleanup.service

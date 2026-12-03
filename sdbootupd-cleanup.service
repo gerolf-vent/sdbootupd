@@ -6,7 +6,7 @@ Conflicts=shutdown.target reboot.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/sdbootupd cleanup
+ExecStart=/usr/libexec/sdbootupd cleanup
 
 [Install]
 WantedBy=multi-user.target
