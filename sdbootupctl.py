@@ -174,6 +174,10 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def uki_hash(entry: BLSEntry) -> str:
+    return hashlib.sha256((CONF_UKI_HASH + entry.hash).encode()).hexdigest()
+
+
 def ensure_ostree_config():
     result = subprocess.run(
         [OSTREE_BIN, "config", "get", "sysroot.bootloader"],
@@ -325,8 +329,8 @@ def build_stage():
 
     for entry_path in sorted((CONF_BOOT_PATH / "loader/entries").glob("*")):
         entry = parse_bls_entry(Path(entry_path))
-        uki_hash = hashlib.sha256((CONF_UKI_HASH + entry.hash).encode()).hexdigest()
-        uki_path = UKIS_PATH / uki_hash
+        entry_uki_hash = uki_hash(entry)
+        uki_path = UKIS_PATH / entry_uki_hash
         uki_config_path = uki_path / "uki.conf"
         uki_file_path = uki_path / "uki.efi"
 
@@ -337,7 +341,7 @@ def build_stage():
             uki_config_path.write_text(generate_ukify_config(entry))
 
         if not uki_file_path.exists():
-            print(f"Generating UKI '{uki_hash}' for '{entry.name}'...")
+            print(f"Generating UKI '{entry_uki_hash}' for '{entry.name}'...")
             result = subprocess.run(
                 [
                     UKIFY_BIN, "build",
@@ -349,10 +353,10 @@ def build_stage():
             )
             if result.returncode != 0:
                 sys.stderr.buffer.write(result.stderr)
-                print(f"Error: failed to generate UKI '{uki_hash}' for '{entry.name}'", file=sys.stderr)
+                print(f"Error: failed to generate UKI '{entry_uki_hash}' for '{entry.name}'", file=sys.stderr)
                 os._exit(1)
 
-        os.symlink(f"../ukis/{uki_hash}/uki.efi", stage_path / f"{entry.name}.efi")
+        os.symlink(f"../ukis/{entry_uki_hash}/uki.efi", stage_path / f"{entry.name}.efi")
 
     stage_new_path = VAR_PATH / "stage.new"
     if stage_new_path.exists():
@@ -656,7 +660,7 @@ def cmd_status(args):
 
     for entry_path in entries:
         entry = parse_bls_entry(entry_path)
-        uki_file_path = VAR_PATH / "ukis" / entry.hash / "uki.efi"
+        uki_file_path = UKIS_PATH / uki_hash(entry) / "uki.efi"
         esp_uki_path = CONF_BOOT_ESP_PATH / "EFI/Linux" / f"{entry.name}.efi"
 
         if not uki_file_path.exists():
