@@ -11,12 +11,17 @@ Source0:        %{name}-%{version}.tar.gz
 
 ExclusiveArch:  x86_64
 
+BuildRequires:  systemd-rpm-macros
+
 Requires:       python3
+Requires:       systemd
+Requires:       systemd-udev
 Requires:       systemd-boot-unsigned
 Requires:       systemd-ukify
-Requires:       systemd
+Requires:       ostree
+Requires:       cryptsetup
 
-Obsoletes:      bootupd
+Obsoletes:      bootupd < 9999
 
 %description
 sdbootupd is a drop-in replacement for bootupd for Fedora Atomic Desktops.
@@ -47,7 +52,7 @@ install -D -m 0644 sdbootupd.preset \
 %systemd_preun sdbootupd-update.service sdbootupd-cleanup.service sdbootupd-tpm2-autoenroll.service
 
 %postun
-%systemd_postun_with_restart sdbootupd-update.service
+%systemd_postun sdbootupd-update.service sdbootupd-cleanup.service sdbootupd-tpm2-autoenroll.service
 
 %files
 %license LICENSE
