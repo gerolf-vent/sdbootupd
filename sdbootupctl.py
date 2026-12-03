@@ -35,9 +35,9 @@ CONF_TPM2_DISKS = [
     config.get("TPM2", "Disks", fallback="",).replace(",", " ").split()
     if disk
 ]
-CONF_TPM2_PCRS = config.get("TPM2", "PCRs", fallback="0+7").strip()
+CONF_TPM2_PCRS = config.get("TPM2", "PCRs", fallback="7").strip()
 CONF_TPM2_PCRS_SIGNED = config.get("TPM2", "PCRsSigned", fallback="11").strip()
-CONF_TPM2_PHASES = config.get("TPM2", "Phases", fallback="enter-initrd,enter-initrd:leave-initrd").strip()
+CONF_TPM2_PHASES = config.get("TPM2", "Phases", fallback="enter-initrd").strip()
 CONF_UKI_HASH = hashlib.sha256(json.dumps(dict(
     version=VERSION,
     uki_microcode=str(CONF_UKI_MICROCODE),
