@@ -394,7 +394,7 @@ def build_stage():
     if not UKIS_PATH.exists():
         os.mkdir(UKIS_PATH, 0o750)
 
-    for entry_path in sorted((CONF_BOOT_PATH / "loader/entries").glob("*")):
+    for entry_path in sorted((CONF_BOOT_PATH / "loader/entries").glob("*.conf")):
         entry = parse_bls_entry(Path(entry_path))
         entry_uki_hash = uki_hash(entry)
         uki_path = UKIS_PATH / entry_uki_hash
