@@ -509,10 +509,16 @@ def ensure_luks_key(key_path: Path = LUKS_KEY_PATH):
     if not key_path.parent.exists():
         os.mkdir(key_path.parent, 0o700)
 
-    if not key_path.is_file():
-        key_path.touch(mode=0o600)
-        with open(key_path, 'wb') as f:
-            f.write(os.urandom(4096))
+    if not key_path.is_file() or key_path.stat().st_size == 0:
+        # Write atomically, so an interrupted run never leaves an empty keyfile
+        tmp_path = key_path.with_name(f"{key_path.name}.tmp")
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, os.urandom(4096))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.rename(tmp_path, key_path)
         print(f"Generated LUKS key '{key_path}'.")
 
 
