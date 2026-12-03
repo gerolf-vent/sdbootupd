@@ -36,7 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rpm-fedora-${{ matrix.fedora }}
-          path: x86_64/sdbootupd-*.x86_64.rpm
+          path: build/x86_64/sdbootupd-*.x86_64.rpm
           if-no-files-found: error
 
   release:

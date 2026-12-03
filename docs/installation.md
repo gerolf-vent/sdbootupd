@@ -36,7 +36,7 @@ bootupd is part of the base image, so remove it and layer sdbootupd in its
 place:
 
 ```sh
-sudo rpm-ostree override remove bootupd --install ./x86_64/sdbootupd-0.3.0-1.*.x86_64.rpm
+sudo rpm-ostree override remove bootupd --install ./build/x86_64/sdbootupd-0.3.0-1.*.x86_64.rpm
 ```
 
 If you build your own image, install the package in the Containerfile

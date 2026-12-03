@@ -96,7 +96,7 @@ are supported.
 ## Build
 
 ```sh
-make VERSION=x.y.z rpm    # binary RPM in ./x86_64/
+make VERSION=x.y.z rpm    # binary RPM in ./build/x86_64/
 make VERSION=x.y.z srpm   # source RPM
 ```
 
