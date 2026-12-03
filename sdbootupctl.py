@@ -1319,6 +1319,13 @@ def cmd_update(args):
     except FileExistsError:
         pass
 
+    # Never write UKIs into the mount point directories on the root or /boot
+    # file system (e.g. when the ESP is already unmounted at shutdown)
+    for path in (CONF_BOOT_PATH, CONF_BOOT_ESP_PATH):
+        if not os.path.ismount(path):
+            print(f"Error: '{path}' is not mounted", file=sys.stderr)
+            os._exit(1)
+
     ensure_ostree_config()
     ensure_sb_key()
     ensure_pcr_key()

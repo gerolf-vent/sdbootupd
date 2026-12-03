@@ -2,7 +2,7 @@
 Description=Synchronize UKIs On ESP
 DefaultDependencies=no
 
-RequiresMountsFor=/boot /etc /var
+RequiresMountsFor=/boot /boot/efi /etc /var
 After=local-fs.target
 Before=basic.target final.target
 Conflicts=final.target
