@@ -161,8 +161,8 @@ def generate_ukify_config(entry: BLSEntry) -> str:
     # Required options from BLS entry
     if entry.linux:
         result += f"Linux={CONF_BOOT_PATH / entry.linux.relative_to('/')}\n"
-        if entry.linux.stem.startswith("vmlinuz-"):
-            result += f"Uname={entry.linux.stem.removeprefix('vmlinuz-')}\n"
+        if entry.linux.name.startswith("vmlinuz-"):
+            result += f"Uname={entry.linux.name.removeprefix('vmlinuz-')}\n"
     if entry.initrd:
         result += f"Initrd={' '.join(str(CONF_BOOT_PATH / i.relative_to('/')) for i in entry.initrd)}\n"
     if entry.options:
