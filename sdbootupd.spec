@@ -20,6 +20,7 @@ Requires:       systemd-udev
 Requires:       systemd-boot-unsigned
 Requires:       systemd-ukify
 Requires:       ostree
+Requires:       rpm-ostree
 Requires:       cryptsetup
 Requires:       util-linux
 Requires:       e2fsprogs

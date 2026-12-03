@@ -8,7 +8,10 @@ import subprocess
 import sys
 import configparser
 import hashlib
+import hmac
 import json
+import re
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -35,7 +38,10 @@ CONF_TPM2_DISKS = [
     config.get("TPM2", "Disks", fallback="",).replace(",", " ").split()
     if disk
 ]
-CONF_TPM2_PCRS = config.get("TPM2", "PCRs", fallback="7").strip()
+# PCR 7 by its current value, PCR 13 (sysexts) and PCR 15 (volume keys, system
+# identity) pinned to zero: nothing may have been measured into them yet
+TPM2_PCRS_DEFAULT = f"7+13:sha256={'0' * 64}+15:sha256={'0' * 64}"
+CONF_TPM2_PCRS = config.get("TPM2", "PCRs", fallback=TPM2_PCRS_DEFAULT).strip()
 CONF_TPM2_PCRS_SIGNED = config.get("TPM2", "PCRsSigned", fallback="11").strip()
 CONF_TPM2_PHASES = config.get("TPM2", "Phases", fallback="enter-initrd").strip()
 CONF_UKI_HASH = hashlib.sha256(json.dumps(dict(
@@ -66,6 +72,7 @@ SYSTEMCTL_BIN = Path("/usr/bin/systemctl")
 SYSTEMD_SBSIGN_BIN = Path("/usr/lib/systemd/systemd-sbsign")
 SYSTEMD_CRYPTENROLL_BIN = Path("/usr/bin/systemd-cryptenroll")
 OSTREE_BIN = Path("/usr/bin/ostree")
+RPM_OSTREE_BIN = Path("/usr/bin/rpm-ostree")
 CRYPTSETUP_BIN = Path("/usr/bin/cryptsetup")
 BLKID_BIN = Path("/usr/bin/blkid")
 LSBLK_BIN = Path("/usr/bin/lsblk")
@@ -517,22 +524,28 @@ def check_luks_key_enrolled(disk: Path, key_path: Path = LUKS_KEY_PATH) -> bool:
     return False
 
 
-def enroll_tpm2(disks: list[Path], only_key=False):
+def enroll_tpm2(disks: list[Path], only_key=False) -> dict[Path, str]:
+    """Enrolls the TPM2 and returns the passphrase each disk was unlocked with
+    ("" for the LUKS keyfile)."""
     if not CONF_TPM2_PCRS and not CONF_TPM2_PCRS_SIGNED:
         print("Error: no PCRs configured for TPM2 enrollment", file=sys.stderr)
         os._exit(1)
 
     passphrases = {}
+    unlocked = {}
     success = True
 
     for disk in disks:
         if not disk.exists():
             print(f"Error: device '{disk}' does not exist.", file=sys.stderr)
+            success = False
             continue
 
+        # Replace earlier TPM2 enrollments, which may be bound to other PCRs
         args = [
             SYSTEMD_CRYPTENROLL_BIN,
-            "--tpm2-device=auto"
+            "--tpm2-device=auto",
+            "--wipe-slot=tpm2",
         ]
         if CONF_TPM2_PCRS:
             args.append(f"--tpm2-pcrs={CONF_TPM2_PCRS}")
@@ -564,10 +577,173 @@ def enroll_tpm2(disks: list[Path], only_key=False):
             stderr=subprocess.PIPE,
         )
         if result.returncode != 0:
+            sys.stderr.buffer.write(result.stderr)
             print(f"Error: failed to enroll TPM2 for device '{disk}'", file=sys.stderr)
+            success = False
+            continue
+        unlocked[disk] = passphrase
 
     if not success:
         os._exit(1)
+
+    return unlocked
+
+
+def get_systemd_version() -> int:
+    result = subprocess.run(
+        [SYSTEMCTL_BIN, "--version"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    match = re.match(r"systemd (\d+)", result.stdout.decode())
+    return int(match.group(1)) if match else 0
+
+
+def get_crypt_mapping_name(disk: Path, uuid: str) -> str:
+    """Name of the dm-crypt mapping of an opened disk. Not opened, the initrd
+    names it luks-<uuid> (rd.luks.uuid=)."""
+    result = subprocess.run(
+        [LSBLK_BIN, "--json", "--paths", "-o", "NAME,TYPE", disk],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if result.returncode == 0:
+        for device in json.loads(result.stdout)["blockdevices"]:
+            for child in device.get("children", []):
+                if child["type"] == "crypt":
+                    return Path(child["name"]).name
+    return f"luks-{uuid}"
+
+
+def get_luks_uuid(disk: Path) -> str:
+    result = subprocess.run(
+        [CRYPTSETUP_BIN, "luksUUID", disk],
+        stdout=subprocess.PIPE,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print(f"Error: failed to read LUKS UUID of '{disk}'", file=sys.stderr)
+        os._exit(1)
+    return result.stdout.decode().strip()
+
+
+def get_volume_key_id(disk: Path, passphrase: str) -> str:
+    """Computes the value of systemd-cryptsetup's fixate-volume-key= option:
+    HMAC-SHA256 keyed with the volume key over "cryptsetup:<name>:<uuid>", as
+    cryptsetup_get_volume_key_id() in systemd's src/shared/cryptsetup-util.c.
+    It is also what tpm2-measure-pcr=yes extends into PCR 15."""
+    uuid = get_luks_uuid(disk)
+    name = get_crypt_mapping_name(disk, uuid)
+
+    # systemd escapes the name with xescape(name, ":")
+    escaped_name = "".join(
+        f"\\x{ord(c):02x}" if c in ":\\" or not 0x20 <= ord(c) < 0x7f else c
+        for c in name
+    )
+
+    # Dump the volume key to a file on tmpfs, readable only by root
+    with tempfile.TemporaryDirectory(dir="/run") as tmp_dir:
+        volume_key_path = Path(tmp_dir) / "volume.key"
+        args = [
+            CRYPTSETUP_BIN, "luksDump", "--dump-volume-key", "--batch-mode",
+            "--volume-key-file", volume_key_path,
+        ]
+        if not passphrase:
+            args += ["--key-file", LUKS_KEY_PATH]
+        args.append(disk)
+
+        result = subprocess.run(
+            args,
+            input=passphrase.encode() if passphrase else None,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        if result.returncode != 0:
+            sys.stderr.buffer.write(result.stderr)
+            print(f"Error: failed to read the volume key of '{disk}'", file=sys.stderr)
+            os._exit(1)
+        volume_key = volume_key_path.read_bytes()
+
+    return hmac.new(volume_key, f"cryptsetup:{escaped_name}:{uuid}".encode(), hashlib.sha256).hexdigest()
+
+
+def ensure_luks_kargs(measure_pcr: bool, volume_key_ids: dict[str, str]):
+    """Sets the rd.luks.options= kernel arguments for TPM2-unlocked volumes.
+
+    With measure_pcr, adds tpm2-measure-pcr=yes to every rd.luks.options=
+    (adding a global one if there is none), so systemd-cryptsetup measures the
+    volume keys into PCR 15 in the initrd.
+
+    volume_key_ids maps LUKS UUIDs to fixate-volume-key= values. These pin the
+    volume: systemd-cryptsetup refuses to activate a volume with the same UUID
+    but a different volume key. They need per-volume options
+    (rd.luks.options=<uuid>=...), which replace the global ones for that
+    volume, so the global options are copied into them.
+    """
+    result = subprocess.run(
+        [RPM_OSTREE_BIN, "kargs"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode != 0:
+        sys.stderr.buffer.write(result.stderr)
+        print("Error: failed to read kernel arguments", file=sys.stderr)
+        os._exit(1)
+
+    global_karg = None
+    global_options = ["tpm2-device=auto"]
+    volume_kargs = {}  # UUID -> (karg, UUID as written, options)
+    for karg in result.stdout.decode().split():
+        if not karg.startswith("rd.luks.options="):
+            continue
+        value = karg.removeprefix("rd.luks.options=")
+
+        # Options for a single volume are given as <uuid>=<options>
+        uuid, _, options = value.partition("=")
+        if re.fullmatch(r"(luks-)?[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", uuid):
+            volume_kargs[uuid.removeprefix("luks-").lower()] = (karg, uuid, [o for o in options.split(",") if o])
+        else:
+            global_karg = karg
+            global_options = [o for o in value.split(",") if o]
+
+    def with_options(options: list[str], volume_key_id: str | None = None) -> str:
+        if measure_pcr:
+            options = [o for o in options if not o.startswith("tpm2-measure-pcr=")] + ["tpm2-measure-pcr=yes"]
+        if volume_key_id:
+            options = [o for o in options if not o.startswith("fixate-volume-key=")] + [f"fixate-volume-key={volume_key_id}"]
+        return ",".join(options)
+
+    wanted = []  # (current karg or None, wanted karg)
+    if global_karg or measure_pcr:
+        wanted.append((global_karg, f"rd.luks.options={with_options(global_options)}"))
+    for uuid, (karg, written_uuid, options) in volume_kargs.items():
+        wanted.append((karg, f"rd.luks.options={written_uuid}={with_options(options, volume_key_ids.get(uuid))}"))
+    for uuid, volume_key_id in volume_key_ids.items():
+        if uuid not in volume_kargs:
+            wanted.append((None, f"rd.luks.options={uuid}={with_options(global_options, volume_key_id)}"))
+
+    changes = []
+    for current, new in wanted:
+        if current == new:
+            continue
+        if current:
+            changes.append(f"--delete={current}")
+        changes.append(f"--append={new}")
+
+    if not changes:
+        print("Skipped kernel arguments (already up to date).")
+        return
+
+    print("Updating rd.luks.options= kernel arguments...")
+    result = subprocess.run(
+        [RPM_OSTREE_BIN, "kargs", *changes],
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    if result.returncode != 0:
+        print("Error: failed to update kernel arguments", file=sys.stderr)
+        os._exit(1)
+    print("Reboot to apply the kernel arguments; the UKIs are rebuilt at shutdown.")
 
 
 def ensure_luks_key_enrolled(disks: list[Path], key_path: Path = LUKS_KEY_PATH):
@@ -1168,8 +1344,30 @@ def cmd_enroll_tpm2(args):
         print("Error: TPM2 support is disabled in configuration", file=sys.stderr)
         os._exit(1)
 
+    # PCR 15 only protects anything if the initrd measures the volume key into
+    # it right after unlocking
+    pcrs = {pcr.split(":")[0] for pcr in CONF_TPM2_PCRS.split("+")}
+    measure_pcr = "15" in pcrs
+
     ensure_pcr_key()
-    enroll_tpm2(get_tpm2_disks(), args.key_only)
+    unlocked = enroll_tpm2(get_tpm2_disks(), args.key_only)
+
+    # The auto-enroll service (--key-only) runs at boot and must not stage
+    # deployments, so it only warns
+    if args.key_only:
+        if measure_pcr and "tpm2-measure-pcr=yes" not in Path("/proc/cmdline").read_text():
+            print("Warning: PCR 15 is bound, but 'tpm2-measure-pcr=yes' is not on the kernel command line", file=sys.stderr)
+        return
+
+    # Pin the volumes by their volume key (fixate-volume-key=, systemd 260+)
+    volume_key_ids = {}
+    if get_systemd_version() >= 260:
+        for disk, passphrase in unlocked.items():
+            volume_key_ids[get_luks_uuid(disk).lower()] = get_volume_key_id(disk, passphrase)
+    else:
+        print("Warning: systemd is older than 260, not pinning the volume keys (fixate-volume-key=)", file=sys.stderr)
+
+    ensure_luks_kargs(measure_pcr, volume_key_ids)
 
 
 def cmd_enable_tpm2_autoenroll(args):
