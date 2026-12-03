@@ -234,10 +234,26 @@ def copy_atomic(src: Path, dst: Path):
     """Copies a file so that dst is either the old or the complete new file,
     even if the copy is interrupted (e.g. by a power loss at shutdown)."""
     tmp = dst.with_name(f"{dst.name}.tmp")
-    shutil.copyfile(src, tmp)
-    with open(tmp, 'rb') as f:
-        os.fsync(f.fileno())
-    os.replace(tmp, dst)
+    try:
+        shutil.copyfile(src, tmp)
+        with open(tmp, 'rb') as f:
+            os.fsync(f.fileno())
+        os.replace(tmp, dst)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def free_space_needed(path: Path, size: int) -> int:
+    """Returns the free space needed on the file system of path to write a
+    file of size bytes: whole blocks, plus one for the directory entry."""
+    block_size = os.statvfs(path).f_frsize
+    return (size + block_size - 1) // block_size * block_size + block_size
+
+
+def free_space(path: Path) -> int:
+    st = os.statvfs(path)
+    return st.f_bavail * st.f_frsize
 
 
 def uki_hash(entry: BLSEntry) -> str:
@@ -454,13 +470,46 @@ def apply_stage():
         esp_file_hash = file_sha256(esp_file_path)
         esp_file_hashes[esp_file_path.name] = esp_file_hash
 
-    for stage_file_path in stage_files:
+    # UKIs on the ESP that are up to date in this run; they are never removed
+    # to make room for an older one
+    installed_filenames = set()
+
+    def remove_esp_file(esp_file_path: Path):
+        esp_file_path.unlink()
+        esp_filenames.discard(esp_file_path.name)
+        esp_file_hashes.pop(esp_file_path.name, None)
+        print(f"Removed UKI '{esp_file_path.name}' from ESP to free space.")
+
+    def ensure_esp_space(stage_file_path: Path) -> bool:
+        """Removes UKIs from the ESP until stage_file_path fits: first the one
+        it replaces, then stale ones, then the oldest. Returns False, without
+        removing anything, if it wouldn't fit even then."""
+        needed = free_space_needed(esp_path, stage_file_path.stat().st_size)
+        available = free_space(esp_path)
+        if available >= needed:
+            return True
+        candidates = sorted(
+            (f for f in esp_path.iterdir()
+             if f.is_file() and f.name not in installed_filenames),
+            key=lambda f: (f.name != stage_file_path.name, f.name in stage_filenames, f.name),
+        )
+        if available + sum(f.stat().st_size for f in candidates) < needed:
+            return False
+        for candidate in candidates:
+            remove_esp_file(candidate)
+            if free_space(esp_path) >= needed:
+                return True
+        return False
+
+    for stage_index, stage_file_path in enumerate(stage_files):
         stage_file_hash = file_sha256(stage_file_path)
-        if stage_file_path.name in esp_filenames:
-            if stage_file_hash == esp_file_hashes[stage_file_path.name]:
-                print(f"Skipped UKI '{stage_file_path.name}' on ESP (already up to date).")
-                continue
+        if esp_file_hashes.get(stage_file_path.name) == stage_file_hash:
+            print(f"Skipped UKI '{stage_file_path.name}' on ESP (already up to date).")
+            esp_file_hashes.pop(stage_file_path.name, None)
+            installed_filenames.add(stage_file_path.name)
+            continue
         esp_file_path = esp_path / stage_file_path.name
+        is_update = stage_file_path.name in esp_filenames
 
         old_file_path = None
         for esp_file_name in esp_filenames:
@@ -475,12 +524,25 @@ def apply_stage():
                 os.unlink(esp_file_path)
             os.rename(old_file_path, esp_file_path)
         else:
-            copy_atomic(stage_file_path, esp_file_path)
-            if stage_file_path.name in esp_filenames:
+            copied = ensure_esp_space(stage_file_path)
+            if copied:
+                try:
+                    copy_atomic(stage_file_path, esp_file_path)
+                except OSError as e:
+                    print(f"Error: failed to copy UKI '{stage_file_path.name}' to ESP: {e}", file=sys.stderr)
+                    copied = False
+            if not copied:
+                if stage_index == 0:
+                    print(f"Error: not enough space on ESP for the latest UKI '{stage_file_path.name}'", file=sys.stderr)
+                    os._exit(1)
+                print(f"Warning: Skipped UKI '{stage_file_path.name}' (not enough space on ESP).", file=sys.stderr)
+                continue
+            if is_update:
                 print(f"Updated UKI '{stage_file_path.name}' on ESP.")
             else:
                 print(f"Added UKI '{stage_file_path.name}' to ESP.")
         esp_file_hashes.pop(stage_file_path.name, None)
+        installed_filenames.add(stage_file_path.name)
 
     for esp_file_path in esp_files:
         if esp_file_path.name not in stage_filenames and esp_file_path.exists():
