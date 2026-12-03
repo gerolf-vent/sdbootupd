@@ -66,5 +66,20 @@ install -D -m 0644 sdbootupd.preset \
 %{_prefix}/lib/systemd/system-preset/90-sdbootupd.preset
 
 %changelog
+* Thu Dec 03 2026 Gerolf Vent <dev@gerolfvent.de> - 0.2.0-1
+- Add sdbootupd command as alias for sdbootupctl
+- Replace ostree-finalize-staged.service drop-in with dedicated
+  sdbootupd-update.service that syncs UKIs to the ESP on shutdown
+- Add sdbootupd-cleanup.service to remove stale UKI builds after boot
+- Add TPM2 disk unlock enrollment (enroll-tpm2) with signed PCR policies
+- Add optional TPM2 auto-enrollment via sdbootupd-tpm2-autoenroll.service
+- Move config to /etc/sdbootupd.conf and state to /var/lib/sdbootupd
+  (previously misspelled sbbootupd); keys now live in keys/ subdirectory
+- Add [UKI] options for microcode, splash and PCR banks, and [TPM2] options
+- Drop [Boot] Path/ESPPath options (fixed to /boot and /boot/efi)
+- Add status, cleanup, enroll-tpm2 and (enable|disable)-tpm2-autoenroll commands
+- Rebuild UKIs when configuration or sdbootupd version changes
+- Ship systemd preset to enable update and cleanup services by default
+
 * Sun Jun 07 2026 Gerolf Vent <dev@gerolfvent.de> - 0.1.0-1
 - Initial package
