@@ -203,6 +203,16 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def copy_atomic(src: Path, dst: Path):
+    """Copies a file so that dst is either the old or the complete new file,
+    even if the copy is interrupted (e.g. by a power loss at shutdown)."""
+    tmp = dst.with_name(f"{dst.name}.tmp")
+    shutil.copyfile(src, tmp)
+    with open(tmp, 'rb') as f:
+        os.fsync(f.fileno())
+    os.replace(tmp, dst)
+
+
 def uki_hash(entry: BLSEntry) -> str:
     return hashlib.sha256((CONF_UKI_HASH + entry.hash).encode()).hexdigest()
 
@@ -329,9 +339,9 @@ def ensure_systemd_boot():
     esp_default_file_ok = esp_default_file_path.exists() and current_hash == file_sha256(esp_default_file_path)
     try:
         if not esp_systemd_file_ok:
-            shutil.copy(current_file_path, esp_systemd_file_path)
+            copy_atomic(current_file_path, esp_systemd_file_path)
         if not esp_default_file_ok:
-            shutil.copy(current_file_path, esp_default_file_path)
+            copy_atomic(current_file_path, esp_default_file_path)
         if not esp_systemd_file_ok or not esp_default_file_ok:
             print("Copied signed systemd-boot to ESP.")
     except OSError as e:
@@ -438,7 +448,7 @@ def apply_stage():
                 os.unlink(esp_file_path)
             os.rename(old_file_path, esp_file_path)
         else:
-            shutil.copy(stage_file_path, esp_file_path)
+            copy_atomic(stage_file_path, esp_file_path)
             if stage_file_path.name in esp_filenames:
                 print(f"Updated UKI '{stage_file_path.name}' on ESP.")
             else:
