@@ -72,6 +72,27 @@ install -D -m 0644 sdbootupd.preset \
 %{_prefix}/lib/systemd/system-preset/90-sdbootupd.preset
 
 %changelog
+* Thu Dec 03 2026 Gerolf Vent <dev@gerolfvent.de> - 0.3.0-1
+- Add encrypt-boot command to encrypt /boot with LUKS2, unlocked by a keyfile
+  on the encrypted root filesystem
+- Detect the LUKS volume of the root filesystem for TPM2 enrollment and enable
+  TPM2 by default, so no configuration file is needed
+- Bind PCR 13 and 15 (pinned to zero) in the default TPM2 policy
+- Replace earlier TPM2 enrollments instead of adding key slots
+- Add tpm2-measure-pcr=yes and pin the volume key with fixate-volume-key=
+  (systemd 260+) on the kernel command line in enroll-tpm2
+- Fail enroll-tpm2 when an enrollment fails or a disk is missing
+- Ask for LUKS passphrases on the console instead of through the password
+  agent
+- Move the program to /usr/libexec/sdbootupd and drop the sdbootupd alias
+  from /usr/bin
+- Require the ESP to be mounted for updates and copy files to it atomically
+- Fix stage directories never alternating
+- Fix parsing of quoted values and init arguments in BLS entries
+- Ignore files other than *.conf in /boot/loader/entries
+- Fix empty LUKS keyfile after an interrupted generation
+- Build release RPMs for several Fedora versions
+
 * Thu Dec 03 2026 Gerolf Vent <dev@gerolfvent.de> - 0.2.0-1
 - Add sdbootupd command as alias for sdbootupctl
 - Replace ostree-finalize-staged.service drop-in with dedicated
