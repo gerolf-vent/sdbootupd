@@ -18,6 +18,12 @@
 # PCR banks to pre-calculate PCR 11 signatures for.
 #PCRBanks=sha256
 
+# Allow the initrd's emergency shell. By default, rd.shell=0 is added to the
+# kernel command line (and rd.shell/rd.break removed), so a failed boot halts
+# instead: the shell would give anyone at the console root access to the root
+# filesystem the TPM2 has already unlocked. Enable only for debugging.
+#EmergencyShell=no
+
 [TPM2]
 # Embed signed PCR 11 policies in the UKI and allow TPM2 enrollment.
 #Enabled=yes

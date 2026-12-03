@@ -82,6 +82,7 @@ defaults:
 | `[UKI]` | `Microcode` | — | Microcode initrd to prepend to the UKI |
 | `[UKI]` | `Splash` | — | Boot splash image (BMP) |
 | `[UKI]` | `PCRBanks` | `sha256` | PCR banks to sign policies for |
+| `[UKI]` | `EmergencyShell` | `no` | Allow the initrd's emergency shell (otherwise `rd.shell=0` is added) |
 | `[TPM2]` | `Enabled` | `yes` | Embed signed PCR policies and allow enrollment |
 | `[TPM2]` | `Disks` | LUKS volume of the root filesystem | LUKS devices to enroll (space or comma separated) |
 | `[TPM2]` | `PCRs` | `7`, plus `13` and `15` pinned to zero | PCRs bound by value (`--tpm2-pcrs`, see [TPM2 disk unlock](docs/installation.md#tpm2-disk-unlock)) |

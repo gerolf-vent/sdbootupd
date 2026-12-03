@@ -31,6 +31,7 @@ CONF_BOOT_ESP_PATH = Path("/boot/efi")
 CONF_UKI_MICROCODE = Path(config.get("UKI", "Microcode")) if config.has_option("UKI", "Microcode") else None
 CONF_UKI_SPLASH = Path(config.get("UKI", "Splash")) if config.has_option("UKI", "Splash") else None
 CONF_UKI_PCR_BANKS = config.get("UKI", "PCRBanks", fallback="sha256")
+CONF_UKI_EMERGENCY_SHELL = config.getboolean("UKI", "EmergencyShell", fallback=False)
 CONF_TPM2_ENABLED = config.getboolean("TPM2", "Enabled", fallback=True)
 CONF_TPM2_DISKS = [
     Path(disk) for disk in
@@ -48,6 +49,7 @@ CONF_UKI_HASH = hashlib.sha256(json.dumps(dict(
     uki_microcode=str(CONF_UKI_MICROCODE),
     uki_splash=str(CONF_UKI_SPLASH),
     uki_pcr_banks=CONF_UKI_PCR_BANKS,
+    uki_emergency_shell=CONF_UKI_EMERGENCY_SHELL,
     tpm2_enabled=CONF_TPM2_ENABLED,
     tpm2_config=dict(
         pcrs=CONF_TPM2_PCRS,
@@ -141,6 +143,18 @@ def split_cmdline(cmdline: str) -> list[str]:
         args.append(current)
     return args
 
+def uki_cmdline(entry: BLSEntry) -> str:
+    """Returns the kernel command line for the UKI of entry. Unless enabled in
+    the config, it disables the initrd's emergency shell: after the root
+    filesystem was unlocked by the TPM2, it would give anyone at the console
+    a root shell with access to it. dracut then halts the boot instead."""
+    if CONF_UKI_EMERGENCY_SHELL:
+        return entry.cmdline()
+    options = {k: v for k, v in entry.options.items() if k not in ("rd.shell", "rd.break", "rdshell", "rdbreak")}
+    options["rd.shell"] = ["0"]
+    return BLSEntry(options=options, init_args=entry.init_args).cmdline()
+
+
 def generate_ukify_config(entry: BLSEntry) -> str:
     result = "[UKI]\n"
 
@@ -152,7 +166,7 @@ def generate_ukify_config(entry: BLSEntry) -> str:
     if entry.initrd:
         result += f"Initrd={' '.join(str(CONF_BOOT_PATH / i.relative_to('/')) for i in entry.initrd)}\n"
     if entry.options:
-        result += f"Cmdline={entry.cmdline()}\n"
+        result += f"Cmdline={uki_cmdline(entry)}\n"
         result += f"OSRelease=@{entry.options.get('ostree', [''])[0]}/etc/os-release\n"
 
     # Custom UKI options from config
