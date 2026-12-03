@@ -21,7 +21,11 @@ in this order, right after a fresh installation:
 - A **fresh installation** of a Fedora Atomic Desktop, with:
   - disk encryption enabled in the installer (LUKS2 root filesystem),
   - the default partition layout: a separate `/boot` partition and the
-    ESP mounted at `/boot/efi`.
+    ESP mounted at `/boot/efi`,
+  - both `/boot` and the ESP (`/boot/efi`) at least **2 GB** in size. The
+    ESP holds a UKI (kernel and initrd) for every deployment. The
+    installer's default ESP is smaller, so set the sizes with custom
+    partitioning.
 
 ## Replacing bootupd
 
