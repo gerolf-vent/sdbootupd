@@ -20,12 +20,20 @@ in this order, right after a fresh installation:
   can turn off Secure Boot or put it back into Setup Mode.
 - A **fresh installation** of a Fedora Atomic Desktop, with:
   - disk encryption enabled in the installer (LUKS2 root filesystem),
-  - the default partition layout: a separate `/boot` partition and the
-    ESP mounted at `/boot/efi`,
-  - both `/boot` and the ESP (`/boot/efi`) at least **2 GB** in size. The
-    ESP holds a UKI (kernel and initrd) for every deployment. The
-    installer's default ESP is smaller, so set the sizes with custom
-    partitioning.
+  - the default partitions: a separate `/boot` partition and the ESP
+    mounted at `/boot/efi`,
+  - both `/boot` and the ESP at least **2 GB** in size.
+
+> [!WARNING]
+> The installer's automatic partitioning creates an ESP that is too small.
+> Choose custom partitioning and set the sizes yourself. The ESP is hard to
+> grow after the installation.
+>
+> sdbootupd puts a UKI (kernel and initrd, about 260 MB) on the ESP for
+> every deployment. If they don't fit, sdbootupd deletes older UKIs to make
+> room, so you lose the rollback entries. If even the latest UKI
+> doesn't fit, the update fails, and the system may no longer boot once
+> ostree removes the deployments the remaining UKIs point to.
 
 ## Replacing bootupd
 
