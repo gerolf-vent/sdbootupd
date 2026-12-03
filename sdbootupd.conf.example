@@ -3,7 +3,7 @@
 # values shown commented out are the defaults.
 #
 # Changing any option in [UKI] or [TPM2] causes all UKIs to be rebuilt on
-# the next `sdbootupd update`.
+# the next `sdbootupctl update`.
 #
 # Note: only full-line comments starting with '#' are supported.
 
@@ -20,13 +20,20 @@
 
 [TPM2]
 # Embed signed PCR 11 policies in the UKI and allow TPM2 enrollment.
-#Enabled=no
+#Enabled=yes
 
 # LUKS devices to enroll for TPM2 unlock (space or comma separated).
+# Default: the LUKS volume the root filesystem is stored on, found through
+# the device stack of /sysroot.
 #Disks=/dev/disk/by-uuid/00000000-0000-0000-0000-000000000000
 
 # Literal PCRs the TPM2 policy is bound to (passed to --tpm2-pcrs).
-#PCRs=7
+# PCR 7 is bound to its current value. PCR 13 (sysexts) and PCR 15 (volume
+# keys, system identity) are pinned to zero: the key is only released before
+# anything was measured into them. PCR 15 needs tpm2-measure-pcr=yes on the
+# kernel command line and allows only one TPM2-unlocked volume; leave it out
+# if you unlock several volumes with the TPM2.
+#PCRs=7+13:sha256=0000000000000000000000000000000000000000000000000000000000000000+15:sha256=0000000000000000000000000000000000000000000000000000000000000000
 
 # PCRs bound via the signed policy (passed to --tpm2-public-key-pcrs).
 #PCRsSigned=11
