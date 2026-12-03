@@ -147,7 +147,8 @@ sudo sdbootupctl enroll-tpm2
 systemctl reboot
 ```
 
-`enroll-tpm2` asks for the LUKS passphrase. It enrolls the LUKS volume
+`enroll-tpm2` asks for the LUKS passphrase twice: once to enroll the TPM2,
+once to read the volume key for pinning. It enrolls the LUKS volume
 behind `/sysroot` (set `Disks=` to choose others) and replaces any earlier
 TPM2 enrollment. It also sets the kernel command line with
 `rpm-ostree kargs`, which takes effect after the reboot.

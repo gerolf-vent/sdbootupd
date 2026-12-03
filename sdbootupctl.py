@@ -1,7 +1,6 @@
 #!/usr/bin/python3
 
 import argparse
-import getpass
 import os
 import shutil
 import subprocess
@@ -522,38 +521,6 @@ def ensure_luks_key(key_path: Path = LUKS_KEY_PATH):
         print(f"Generated LUKS key '{key_path}'.")
 
 
-def check_passphrase(disk: Path, passphrase: str) -> bool:
-    result = subprocess.run(
-        [CRYPTSETUP_BIN, "luksOpen", "--test-passphrase", disk],
-        input=passphrase.encode(),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
-    if result.returncode == 0:
-        return True
-    if result.returncode == 2:
-        return False
-    sys.stderr.buffer.write(result.stderr)
-    print(f"Error: failed to open device '{disk}'", file=sys.stderr)
-    os._exit(1)
-
-
-def prompt_passphrase(disk: Path, passphrases: dict[str, bool]) -> str | None:
-    for p in passphrases:
-        if check_passphrase(disk, p):
-            return p
-
-    for _ in range(3):
-        p = getpass.getpass(f"Enter passphrase for '{disk}': ")
-        if check_passphrase(disk, p):
-            return p
-        else:
-            print("Incorrect passphrase, try again.")
-
-    print(f"Error: no valid passphrase for device '{disk}'", file=sys.stderr)
-    return None
-
-
 def check_luks_key_enrolled(disk: Path, key_path: Path = LUKS_KEY_PATH) -> bool:
     result = subprocess.run(
         [CRYPTSETUP_BIN, "luksOpen", "--test-passphrase", "--key-file", key_path, disk],
@@ -568,14 +535,13 @@ def check_luks_key_enrolled(disk: Path, key_path: Path = LUKS_KEY_PATH) -> bool:
     return False
 
 
-def enroll_tpm2(disks: list[Path], only_key=False) -> dict[Path, str]:
-    """Enrolls the TPM2 and returns the passphrase each disk was unlocked with
-    ("" for the LUKS keyfile)."""
+def enroll_tpm2(disks: list[Path], only_key=False) -> dict[Path, bool]:
+    """Enrolls the TPM2 and returns for each disk whether it was unlocked with
+    the LUKS keyfile (otherwise systemd-cryptenroll asked for a passphrase)."""
     if not CONF_TPM2_PCRS and not CONF_TPM2_PCRS_SIGNED:
         print("Error: no PCRs configured for TPM2 enrollment", file=sys.stderr)
         os._exit(1)
 
-    passphrases = {}
     unlocked = {}
     success = True
 
@@ -597,35 +563,25 @@ def enroll_tpm2(disks: list[Path], only_key=False) -> dict[Path, str]:
             args.append(f"--tpm2-public-key={PCR_PUB_PATH}")
             args.append(f"--tpm2-public-key-pcrs={CONF_TPM2_PCRS_SIGNED}")
 
-        passphrase = ""
-
-        if not check_luks_key_enrolled(disk):
-            if only_key:
-                print(f"Error: Cannot unlock device '{disk}'", file=sys.stderr)
-                success = False
-                continue
-            passphrase = prompt_passphrase(disk, passphrases)
-            if passphrase is None:
-                success = False
-                continue
-            passphrases[passphrase] = True
-        else:
+        with_key = check_luks_key_enrolled(disk)
+        if with_key:
             args.append(f"--unlock-key-file={LUKS_KEY_PATH}")
+        elif only_key:
+            print(f"Error: Cannot unlock device '{disk}'", file=sys.stderr)
+            success = False
+            continue
 
         args.append(disk)
 
-        result = subprocess.run(
-            args,
-            input=passphrase.encode() if passphrase else None,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
+        # Without the keyfile, systemd-cryptenroll asks for the passphrase on
+        # the terminal, so it must inherit stdin/stdout/stderr
+        print(f"Enrolling TPM2 for '{disk}'...")
+        result = subprocess.run(args, stdout=sys.stdout, stderr=sys.stderr)
         if result.returncode != 0:
-            sys.stderr.buffer.write(result.stderr)
             print(f"Error: failed to enroll TPM2 for device '{disk}'", file=sys.stderr)
             success = False
             continue
-        unlocked[disk] = passphrase
+        unlocked[disk] = with_key
 
     if not success:
         os._exit(1)
@@ -671,7 +627,7 @@ def get_luks_uuid(disk: Path) -> str:
     return result.stdout.decode().strip()
 
 
-def get_volume_key_id(disk: Path, passphrase: str) -> str:
+def get_volume_key_id(disk: Path, with_key: bool) -> str:
     """Computes the value of systemd-cryptsetup's fixate-volume-key= option:
     HMAC-SHA256 keyed with the volume key over "cryptsetup:<name>:<uuid>", as
     cryptsetup_get_volume_key_id() in systemd's src/shared/cryptsetup-util.c.
@@ -692,18 +648,15 @@ def get_volume_key_id(disk: Path, passphrase: str) -> str:
             CRYPTSETUP_BIN, "luksDump", "--dump-volume-key", "--batch-mode",
             "--volume-key-file", volume_key_path,
         ]
-        if not passphrase:
+        if with_key:
             args += ["--key-file", LUKS_KEY_PATH]
+        else:
+            # cryptsetup asks for the passphrase on the terminal
+            print(f"Reading the volume key of '{disk}' to pin it...")
         args.append(disk)
 
-        result = subprocess.run(
-            args,
-            input=passphrase.encode() if passphrase else None,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
+        result = subprocess.run(args, stdout=subprocess.DEVNULL, stderr=sys.stderr)
         if result.returncode != 0:
-            sys.stderr.buffer.write(result.stderr)
             print(f"Error: failed to read the volume key of '{disk}'", file=sys.stderr)
             os._exit(1)
         volume_key = volume_key_path.read_bytes()
@@ -791,7 +744,6 @@ def ensure_luks_kargs(measure_pcr: bool, volume_key_ids: dict[str, str]):
 
 
 def ensure_luks_key_enrolled(disks: list[Path], key_path: Path = LUKS_KEY_PATH):
-    passphrases = {}
     success = True
 
     for disk in disks:
@@ -805,16 +757,10 @@ def ensure_luks_key_enrolled(disks: list[Path], key_path: Path = LUKS_KEY_PATH):
             print(f"Skipping '{disk}' (already enrolled)")
             continue
 
-        passphrase = prompt_passphrase(disk, passphrases)
-        if passphrase is None:
-            success = False
-            continue
-        passphrases[passphrase] = True
-
+        # cryptsetup asks for an existing passphrase on the terminal
         print(f"Adding keyfile to '{disk}'...")
         result = subprocess.run(
             [CRYPTSETUP_BIN, "luksAddKey", disk, key_path],
-            input=passphrase.encode(),
             stdout=sys.stdout,
             stderr=sys.stderr,
         )
@@ -1413,8 +1359,8 @@ def cmd_enroll_tpm2(args):
     # Pin the volumes by their volume key (fixate-volume-key=, systemd 260+)
     volume_key_ids = {}
     if get_systemd_version() >= 260:
-        for disk, passphrase in unlocked.items():
-            volume_key_ids[get_luks_uuid(disk).lower()] = get_volume_key_id(disk, passphrase)
+        for disk, with_key in unlocked.items():
+            volume_key_ids[get_luks_uuid(disk).lower()] = get_volume_key_id(disk, with_key)
     else:
         print("Warning: systemd is older than 260, not pinning the volume keys (fixate-volume-key=)", file=sys.stderr)
 
