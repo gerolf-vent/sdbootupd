@@ -72,6 +72,14 @@ install -D -m 0644 sdbootupd.preset \
 %{_prefix}/lib/systemd/system-preset/90-sdbootupd.preset
 
 %changelog
+* Thu Dec 03 2026 Gerolf Vent <dev@gerolfvent.de> - 0.3.1-1
+- Free space on the ESP for new UKIs: remove the UKI being replaced, then
+  stale ones, then the oldest, but never newer UKIs than the one copied
+- Fail the update if the latest UKI doesn't fit on the ESP; skip older ones
+- Remove the temporary file when copying to the ESP fails
+- Put build output into build/
+- Document a minimum size of 2 GB for /boot and the ESP
+
 * Thu Dec 03 2026 Gerolf Vent <dev@gerolfvent.de> - 0.3.0-1
 - Add encrypt-boot command to encrypt /boot with LUKS2, unlocked by a keyfile
   on the encrypted root filesystem

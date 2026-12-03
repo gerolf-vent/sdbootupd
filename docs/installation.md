@@ -33,14 +33,14 @@ Build the RPM, or download the one for your Fedora version (`.fc<version>.`
 in the file name) from the releases:
 
 ```sh
-make VERSION=0.3.0 rpm
+make VERSION=0.3.1 rpm
 ```
 
 bootupd is part of the base image, so remove it and layer sdbootupd in its
 place:
 
 ```sh
-sudo rpm-ostree override remove bootupd --install ./build/x86_64/sdbootupd-0.3.0-1.*.x86_64.rpm
+sudo rpm-ostree override remove bootupd --install ./build/x86_64/sdbootupd-0.3.1-1.*.x86_64.rpm
 ```
 
 If you build your own image, install the package in the Containerfile
