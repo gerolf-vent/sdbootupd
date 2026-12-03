@@ -8,11 +8,12 @@ sdbootupd replaces [bootupd](https://github.com/coreos/bootupd) on
 **TPM2**.
 
 > [!CAUTION]
-> **This project is for experienced Linux users.** It replaces the boot
-> chain, the Secure Boot keys in your firmware and the encryption of your
-> disks. A mistake can leave the system **unbootable**, and recovering
-> requires a live system and working knowledge of UEFI, Secure Boot, LUKS
-> and ostree.
+> **DO NOT USE IN PRODUCTION. This project is experimental and for
+> experienced Linux users only.** I use it for my own Fedora Silverblue
+> setup until Fedora [bootc](https://bootc.dev/) with sealed UKIs and
+> composefs is available. Maintenance will likely be dropped then. It's
+> works quite well in every day operation, but is not optimized for memory
+> efficiency and speed.
 
 > [!TIP]
 > **Set it up right after a fresh Fedora Atomic installation**, before you
