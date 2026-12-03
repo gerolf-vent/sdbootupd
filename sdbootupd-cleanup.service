@@ -1,7 +1,8 @@
 [Unit]
 Description=Cleanup Stale UKIs
 ConditionPathExists=/var/lib/sdbootupd/stage
-Conflicts=ostree-finalize-staged.service shutdown.target reboot.target
+After=sdbootupd-update.service ostree-finalize-staged.service
+Conflicts=shutdown.target reboot.target
 
 [Service]
 Type=oneshot
