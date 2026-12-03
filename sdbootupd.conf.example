@@ -1,0 +1,39 @@
+# Example configuration for sdbootupd.
+# Copy to /etc/sdbootupd.conf and adjust. All options are optional; the
+# values shown commented out are the defaults.
+#
+# Changing any option in [UKI] or [TPM2] causes all UKIs to be rebuilt on
+# the next `sdbootupd update`.
+#
+# Note: only full-line comments starting with '#' are supported.
+
+[UKI]
+# CPU microcode initrd (cpio) to prepend to the UKI (default: none).
+# Not needed on Fedora, where dracut already embeds early microcode.
+#Microcode=/path/to/microcode.cpio
+
+# Boot splash image (BMP) embedded in the UKI (default: none).
+#Splash=/path/to/splash.bmp
+
+# PCR banks to pre-calculate PCR 11 signatures for.
+#PCRBanks=sha256
+
+[TPM2]
+# Embed signed PCR 11 policies in the UKI and allow TPM2 enrollment.
+#Enabled=no
+
+# LUKS devices to enroll for TPM2 unlock (space or comma separated).
+#Disks=/dev/disk/by-uuid/00000000-0000-0000-0000-000000000000
+
+# Literal PCRs the TPM2 policy is bound to (passed to --tpm2-pcrs).
+#PCRs=7
+
+# PCRs bound via the signed policy (passed to --tpm2-public-key-pcrs).
+#PCRsSigned=11
+
+# Boot phases to sign PCR 11 policies for (passed to ukify Phases=).
+# The default only allows unsealing in the initrd. Add
+# enter-initrd:leave-initrd only if TPM2-enrolled disks are unlocked from
+# the host's /etc/crypttab (after switch-root); this lets code from the
+# (unverified) root filesystem unseal the key as well.
+#Phases=enter-initrd
