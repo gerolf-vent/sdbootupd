@@ -1,5 +1,12 @@
 # sdbootupd
 
+[![Maintenance](https://img.shields.io/maintenance/yes/2026)](#)
+[![Latest release](https://img.shields.io/github/v/release/gerolf-vent/sdbootupd)](https://github.com/gerolf-vent/sdbootupd/releases/latest)
+[![Last commit](https://img.shields.io/github/last-commit/gerolf-vent/sdbootupd)](https://github.com/gerolf-vent/sdbootupd/commits/main)
+[![Release build](https://img.shields.io/github/actions/workflow/status/gerolf-vent/sdbootupd/release.yml?label=release%20build)](https://github.com/gerolf-vent/sdbootupd/actions/workflows/release.yml)
+[![Fedora Atomic](https://img.shields.io/badge/Fedora%20Atomic-44%20%7C%2045-51a2da?logo=fedora&logoColor=white)](docs/installation.md)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 sdbootupd replaces [bootupd](https://github.com/coreos/bootupd) on
 [Fedora Atomic Desktops](https://fedoraproject.org/atomic-desktops/)
 (Silverblue, Kinoite, …). It swaps the default shim + GRUB boot chain for
