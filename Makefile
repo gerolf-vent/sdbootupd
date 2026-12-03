@@ -13,12 +13,14 @@ $(TARBALL): $(SOURCES)
 
 srpm: $(TARBALL)
 	rpmbuild -bs \
+	    --define "pkg_version $(VERSION)" \
 	    --define "_sourcedir $(CURDIR)" \
 	    --define "_srcrpmdir $(CURDIR)" \
 	    $(NAME).spec
 
 rpm: $(TARBALL)
 	rpmbuild -bb \
+	    --define "pkg_version $(VERSION)" \
 	    --define "_sourcedir $(CURDIR)" \
 	    --define "_rpmdir $(CURDIR)" \
 	    $(NAME).spec

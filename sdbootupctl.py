@@ -21,7 +21,8 @@ config = configparser.ConfigParser(
 config.optionxform = lambda optionstr: str(optionstr)
 config.read("/etc/sdbootupd.conf")
 
-VERSION = "0.1.0"
+# Replaced with the package version at build time (see Makefile / spec)
+VERSION = "@VERSION@"
 
 CONF_BOOT_PATH = Path("/boot")
 CONF_BOOT_ESP_PATH = Path("/boot/efi")

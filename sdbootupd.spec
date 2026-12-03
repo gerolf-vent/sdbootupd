@@ -1,7 +1,8 @@
 %global debug_package %{nil}
 
 Name:           sdbootupd
-Version:        0.0.0
+# Set by the Makefile: make VERSION=x.y.z rpm
+Version:        %{?pkg_version}%{!?pkg_version:0.0.0}
 Release:        1%{?dist}
 Summary:        Drop-in bootupd replacement using systemd-boot with UKI and Secure Boot
 
@@ -30,6 +31,7 @@ Secure Boot signing support, using ukify and systemd-sbsign.
 
 %prep
 %autosetup
+sed -i 's/@VERSION@/%{version}/' sdbootupctl.py
 
 %build
 
