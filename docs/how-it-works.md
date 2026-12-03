@@ -12,7 +12,9 @@ entry into a signed Unified Kernel Image (UKI) on the EFI system partition
    staged deployment.
 2. For each BLS entry, `ukify` builds a UKI from the kernel, the initrd, the
    kernel command line and the deployment's `os-release`. The result is signed
-   with the secure boot key and with a PCR 11 policy.
+   with the secure boot key and with a PCR 11 policy. If ukify supports it
+   (systemd 262 and later), the UKI also carries PCR 11 policies that can
+   only be satisfied from the initrd (`SignInitrdPCRs=`).
    `rd.shell=0` is added to the command line, so a failed boot halts instead
    of opening the initrd's emergency shell, which would give anyone at the
    console root access to the already unlocked root filesystem.

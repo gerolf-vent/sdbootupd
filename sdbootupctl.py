@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import configparser
+import functools
 import hashlib
 import hmac
 import json
@@ -182,6 +183,10 @@ def generate_ukify_config(entry: BLSEntry) -> str:
     result += f"SecureBootPrivateKey={SB_KEY_PATH}\n"
     result += f"SecureBootCertificate={SB_CRT_PATH}\n"
     result += f"SignKernel=true\n"
+    if sign_initrd_pcrs():
+        # Additional PCR policies bound to the initrd phase and the "initrd"
+        # policy reference, used e.g. by systemd-tpm2-setup-early.service
+        result += "SignInitrdPCRs=true\n"
 
     # PCR options
     if CONF_TPM2_ENABLED:
@@ -270,8 +275,26 @@ def free_space(path: Path) -> int:
     return st.f_bavail * st.f_frsize
 
 
+@functools.cache
+def ukify_supports_sign_initrd_pcrs() -> bool:
+    """Returns whether ukify can additionally sign PCR policies that can only
+    be satisfied from the initrd (SignInitrdPCRs=, systemd 262 and later)."""
+    result = subprocess.run(
+        [UKIFY_BIN, "build", "--help"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    return b"--sign-initrd-pcrs" in result.stdout
+
+
+def sign_initrd_pcrs() -> bool:
+    return CONF_TPM2_ENABLED and ukify_supports_sign_initrd_pcrs()
+
+
 def uki_hash(entry: BLSEntry) -> str:
-    return hashlib.sha256((CONF_UKI_HASH + entry.hash).encode()).hexdigest()
+    # Rebuild the UKIs once ukify can sign the initrd PCR policies
+    extra = "sign-initrd-pcrs" if sign_initrd_pcrs() else ""
+    return hashlib.sha256((CONF_UKI_HASH + entry.hash + extra).encode()).hexdigest()
 
 
 def ensure_ostree_config():
