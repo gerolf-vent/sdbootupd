@@ -29,7 +29,7 @@ CONF_BOOT_ESP_PATH = Path("/boot/efi")
 CONF_UKI_MICROCODE = Path(config.get("UKI", "Microcode")) if config.has_option("UKI", "Microcode") else None
 CONF_UKI_SPLASH = Path(config.get("UKI", "Splash")) if config.has_option("UKI", "Splash") else None
 CONF_UKI_PCR_BANKS = config.get("UKI", "PCRBanks", fallback="sha256")
-CONF_TPM2_ENABLED = config.getboolean("TPM2", "Enabled", fallback=False)
+CONF_TPM2_ENABLED = config.getboolean("TPM2", "Enabled", fallback=True)
 CONF_TPM2_DISKS = [
     Path(disk) for disk in
     config.get("TPM2", "Disks", fallback="",).replace(",", " ").split()
@@ -702,6 +702,17 @@ def get_root_luks_devices() -> list[Path]:
     return devices
 
 
+def get_tpm2_disks() -> list[Path]:
+    if CONF_TPM2_DISKS:
+        return CONF_TPM2_DISKS
+
+    disks = get_root_luks_devices()
+    if not disks:
+        print("Error: cannot find the LUKS volume of the root filesystem, set Disks= in [TPM2] of /etc/sdbootupd.conf", file=sys.stderr)
+        os._exit(1)
+    return disks
+
+
 def check_encrypt_boot_requirements():
     if not Path("/run/ostree-booted").exists():
         print("Error: system does not appear to be using ostree", file=sys.stderr)
@@ -1158,7 +1169,7 @@ def cmd_enroll_tpm2(args):
         os._exit(1)
 
     ensure_pcr_key()
-    enroll_tpm2(CONF_TPM2_DISKS, args.key_only)
+    enroll_tpm2(get_tpm2_disks(), args.key_only)
 
 
 def cmd_enable_tpm2_autoenroll(args):
@@ -1170,12 +1181,14 @@ def cmd_enable_tpm2_autoenroll(args):
         print("Error: TPM2 support is disabled in configuration", file=sys.stderr)
         os._exit(1)
 
+    disks = get_tpm2_disks()
+
     print(f"""This command will add the keyfile '{LUKS_KEY_PATH}'
 to all disks listed below. Be aware that anyone with root access on
 your system will be able to use this keyfile to unlock these disks
 now and in the future.\n\nAffected disks:""")
 
-    for disk in CONF_TPM2_DISKS:
+    for disk in disks:
         print(f"  {disk}")
 
     response = input("\nType 'yes' in all caps to continue: ")
@@ -1184,7 +1197,7 @@ now and in the future.\n\nAffected disks:""")
         os._exit(0)
 
     ensure_luks_key()
-    ensure_luks_key_enrolled(CONF_TPM2_DISKS)
+    ensure_luks_key_enrolled(disks)
     set_systemd_tpm2_autoenroll_service_enabled(True)
 
 
@@ -1198,7 +1211,7 @@ def cmd_disable_tpm2_autoenroll(args):
     if LUKS_KEY_PATH.exists():
         response = input("Remove LUKS key from disks? (Y/n): ")
         if response.lower() in ("y", "yes", ""):
-            ensure_luks_key_removed(CONF_TPM2_DISKS)
+            ensure_luks_key_removed(get_tpm2_disks())
         response = input("Remove LUKS keyfile? (Y/n): ")
         if response.lower() in ("y", "yes", ""):
             if LUKS_KEY_PATH.exists():
